@@ -2,29 +2,40 @@ import { parentPort, workerData } from "worker_threads";
 import { hashPassword } from "../hash";
 import { WorkerData } from "../types/workerData";
 
-const { prefix, alphabet, hashes, pepperPosition, maxLength }: WorkerData =
-  workerData;
+const {
+  workerIndex,
+  workerCount,
+  alphabet,
+  hashes,
+  pepperPosition,
+  maxLength,
+}: WorkerData = workerData;
 
-// we store hashes in a set for O(1) lookup to achieve better performance
 const target = new Set(hashes);
 const found: Record<string, string> = {};
-const pepper = pepperPosition === "prefix" ? "cajovna-2025-" : "-cajovna-2025";
+const pepper = 
+  pepperPosition === "prefix"
+    ? "cajovna-2025-"
+    : "-cajovna-2025";
+
+let cancelled = false; // cancellation flag
+
+// sent from main thread to cancel processing
+parentPort?.on("message", (msg) => {
+  if (msg.type === "cancel") cancelled = true;
+});
 
 async function brute(current: string): Promise<void> {
-  // Stop if exceeded max length or all hashes found
+  if (cancelled) return;
   if (current.length > maxLength || target.size === 0) return;
 
-  // main loop
   if (current.length > 0) {
     const hash = await hashPassword(current, pepper, pepperPosition);
-    //console.log(`[TRY] ${current} => ${hash}`);
-    // check if hash matches any target
+
     if (target.has(hash)) {
       found[hash] = current;
-      // remove from target set to avoid duplicate work
       target.delete(hash);
 
-      // report found password to main thread
       parentPort?.postMessage({
         type: "found",
         hash,
@@ -33,14 +44,24 @@ async function brute(current: string): Promise<void> {
     }
   }
 
-  // recurse over alphabet
   for (const c of alphabet) {
+    if (cancelled) return;
     await brute(current + c);
   }
 }
 
-// start brute-forcing with the given prefix
-(async () => {
-  await brute(prefix);
+async function run() {
+  // we spread the initial characters among workers so that each worker starts with different characters and the entire alphabet is covered
+  for ( 
+    let i = workerIndex; // start at worker index
+    i < alphabet.length;
+    i += workerCount
+  ) {
+    if (cancelled) break;
+    await brute(alphabet[i]!); // start brute forcing with the given character
+  }
+
   parentPort?.postMessage({ type: "done", found });
-})();
+}
+
+run();

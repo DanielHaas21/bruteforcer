@@ -16,9 +16,9 @@ const SETS = {
 export function buildAlphabet(cfg: AlphabetConfig): string {
   let alphabet = "";
 
+  if (cfg.digits) alphabet += SETS.digits;
   if (cfg.lowercase) alphabet += SETS.lowercase;
   if (cfg.uppercase) alphabet += SETS.uppercase;
-  if (cfg.digits) alphabet += SETS.digits;
   if (cfg.special) alphabet += SETS.special;
 
   if (!alphabet.length) {
